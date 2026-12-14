@@ -1,0 +1,19 @@
+{
+  "name": "@farryq/gitguard",
+  "version": "0.1.0",
+  "description": "Zero-dependency local Git repository hygiene, .gitignore & security auditor — catches missing .env/*.pem ignores, committed .env/key/sqlite files, http.sslVerify=false & missing LICENSE/SECURITY.md in CI.",
+  "type": "module",
+  "license": "MIT",
+  "author": "farryq",
+  "repository": { "type": "git", "url": "git+https://github.com/farryq/gitguard.git" },
+  "homepage": "https://github.com/farryq/gitguard#readme",
+  "bugs": { "url": "https://github.com/farryq/gitguard/issues" },
+  "keywords": ["git", "gitignore", "repo-hygiene", "security", "devsecops", "sarif", "linter", "cli"],
+  "bin": { "gitguard": "dist/cli.js" },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "README.md", "LICENSE"],
+  "engines": { "node": ">=18.0.0" },
+  "scripts": { "build": "tsup", "typecheck": "tsc --noEmit", "test": "vitest run" },
+  "devDependencies": { "@types/node": "^22.10.2", "tsup": "^8.3.5", "typescript": "^5.7.2", "vitest": "^3.0.4" }
+}

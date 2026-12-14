@@ -1,6 +1,6 @@
 {
   "name": "@farryq/gitguard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-dependency local Git repository hygiene, .gitignore & security auditor — catches missing .env/*.pem ignores, committed .env/key/sqlite files, http.sslVerify=false & missing LICENSE/SECURITY.md in CI.",
   "type": "module",
   "license": "MIT",

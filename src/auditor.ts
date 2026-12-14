@@ -38,7 +38,13 @@ export function auditRepoSnapshot(opts: {
   }
 
   const lowerFiles = new Set(opts.files.map((f) => path.basename(f).toLowerCase()));
-  if (!lowerFiles.has("license") && !lowerFiles.has("license.md") && !lowerFiles.has("license.txt")) {
+    if (!lowerFiles.has("security.md")) {
+    findings.push({ file: "SECURITY.md", line: 1, rule: "GIT007-MISSING-SECURITY-POLICY", severity: "low", message: "Repository lacks a SECURITY.md vulnerability disclosure policy.", fix: "Add SECURITY.md describing how researchers should report vulnerabilities." });
+  }
+  if (opts.configText && /url\s*=\s*http:\/\//i.test(opts.configText)) {
+    findings.push({ file: ".git/config", line: 1, rule: "GIT008-INSECURE-HTTP-REMOTE", severity: "high", message: "Git remote uses plaintext http:// instead of https:// or ssh.", fix: "Switch remote URL to https:// or git@ SSH." });
+  }
+if (!lowerFiles.has("license") && !lowerFiles.has("license.md") && !lowerFiles.has("license.txt")) {
     findings.push({ file: "LICENSE", line: 1, rule: "GIT006-MISSING-LICENSE", severity: "low", message: "Repository has no LICENSE file.", fix: "Add a LICENSE file (e.g. MIT or Apache-2.0) to clarify usage rights." });
   }
 

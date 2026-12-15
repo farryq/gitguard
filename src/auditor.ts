@@ -10,6 +10,8 @@ const SKIP_DIRS = new Set([".git", "node_modules", "dist", "build", ".venv"]);
 export function auditRepoSnapshot(opts: {
   gitignore?: string;
   files: string[];
+  fileSizes?: Record<string, number>;
+  maxFileKb?: number;
   configText?: string;
 }): Finding[] {
   const findings: Finding[] = [];
@@ -26,10 +28,23 @@ export function auditRepoSnapshot(opts: {
     }
   }
 
+  const maxBytes = (opts.maxFileKb ?? 5120) * 1024;
   for (const f of opts.files) {
     const base = path.basename(f);
     if (base === ".env" || base === ".env.local" || base === ".env.production" || base === "id_rsa" || /\.(?:pem|key|p12|pfx)$/i.test(base)) {
       findings.push({ file: f, line: 1, rule: "GIT004-SENSITIVE-FILE-IN-REPO", severity: "critical", message: `Sensitive file "${f}" present in repository tree.`, fix: `Remove "${f}" from git tracking (git rm --cached) and rotate any exposed secrets.` });
+    }
+    const size = opts.fileSizes?.[f];
+    if (typeof size === "number" && size > maxBytes) {
+      const sizeMb = (size / (1024 * 1024)).toFixed(2);
+      findings.push({
+        file: f,
+        line: 1,
+        rule: "GIT009-OVERSIZED-FILE-IN-REPO",
+        severity: "high",
+        message: `Oversized file "${f}" (${sizeMb} MB) exceeds ${(maxBytes / (1024 * 1024)).toFixed(1)} MB limit and will permanently bloat git history.`,
+        fix: `Track "${f}" with Git LFS or add it to .gitignore before committing.`,
+      });
     }
   }
 
@@ -57,29 +72,60 @@ export function buildReport(findings: Finding[], scannedFiles: number): AuditRep
   return { scannedFiles, totalFindings: findings.length, bySeverity, findings };
 }
 
-export function auditPath(targetPath: string): AuditReport {
+export function auditPath(targetPath: string, options: { maxFileKb?: number } = {}): AuditReport {
   const abs = path.resolve(targetPath);
   const stat = fs.statSync(abs);
   const root = stat.isDirectory() ? abs : path.dirname(abs);
   const files: string[] = [];
+  const fileSizes: Record<string, number> = {};
 
-  const walk = (dir: string, depth: number) => {
-    if (depth > 4) return;
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (SKIP_DIRS.has(e.name)) continue;
-      const full = path.join(dir, e.name);
-      if (e.isDirectory()) walk(full, depth + 1);
-      else if (e.isFile()) files.push(path.relative(root, full));
-    }
-  };
-  walk(root, 0);
+  if (stat.isFile()) {
+    const rel = path.basename(abs);
+    files.push(rel);
+    fileSizes[rel] = stat.size;
+  } else {
+    const walk = (dir: string, depth: number) => {
+      if (depth > 4) return;
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (SKIP_DIRS.has(e.name)) continue;
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walk(full, depth + 1);
+        else if (e.isFile()) {
+          const rel = path.relative(root, full).replace(/\\/g, "/");
+          files.push(rel);
+          try { fileSizes[rel] = fs.statSync(full).size; } catch { /* ignore */ }
+        }
+      }
+    };
+    walk(root, 0);
+  }
 
   const giPath = path.join(root, ".gitignore");
   const gitignore = fs.existsSync(giPath) ? fs.readFileSync(giPath, "utf8") : undefined;
   const gitCfgPath = path.join(root, ".git", "config");
   const configText = fs.existsSync(gitCfgPath) ? fs.readFileSync(gitCfgPath, "utf8") : undefined;
 
-  return buildReport(auditRepoSnapshot({ gitignore, files, configText }), files.length);
+  return buildReport(auditRepoSnapshot({ gitignore, files, fileSizes, maxFileKb: options.maxFileKb, configText }), files.length);
+}
+
+export function installPreCommitHook(repoRoot: string, maxFileKb = 5120): { hookPath: string; status: "created" | "appended" | "already_installed" } {
+  const gitDir = path.join(repoRoot, ".git");
+  if (!fs.existsSync(gitDir)) {
+    throw new Error(`No .git directory found at ${repoRoot}. Run inside a git repository.`);
+  }
+  const hooksDir = path.join(gitDir, "hooks");
+  fs.mkdirSync(hooksDir, { recursive: true });
+  const hookPath = path.join(hooksDir, "pre-commit");
+  const marker = "# gitguard-pre-commit";
+  const snippet = `${marker}\nnpx -y @farryq/gitguard --staged --max-file-kb ${maxFileKb} --fail-on high\n`;
+  if (fs.existsSync(hookPath)) {
+    const existing = fs.readFileSync(hookPath, "utf8");
+    if (existing.includes(marker)) return { hookPath, status: "already_installed" };
+    fs.writeFileSync(hookPath, `${existing.trimEnd()}\n\n${snippet}`, { mode: 0o755 });
+    return { hookPath, status: "appended" };
+  }
+  fs.writeFileSync(hookPath, `#!/bin/sh\nset -e\n\n${snippet}`, { mode: 0o755 });
+  return { hookPath, status: "created" };
 }
 
 export function buildDemoReport(): AuditReport {

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { auditPath, buildDemoReport } from "./auditor.js";
+import { auditPath, buildDemoReport, installPreCommitHook } from "./auditor.js";
 import { applyInlineSuppressions, filterFindings, getStagedFiles, loadBaseline, loadToolConfig, saveBaseline } from "./baseline.js";
 import { renderMarkdown, renderSarif, renderTerminal } from "./reporter.js";
 
@@ -12,13 +12,23 @@ function argValue(args: string[], flag: string): string | undefined {
 function main(): void {
   const args = process.argv.slice(2);
   if (args.includes("-h") || args.includes("--help")) {
-    console.log(`gitguard v0.2.0 — Zero-dependency static security auditor
+    console.log(`gitguard v0.3.0 — Zero-dependency Git hygiene, secret & large-file guard
 
 Usage:
-  gitguard [path] [--json | --sarif | --markdown]
+  gitguard [path] [--max-file-kb 5120] [--json | --sarif | --markdown]
                [--save-baseline <file>] [--baseline <file>]
                [--staged] [--quiet] [--ignore-rules R1,R2] [--output <file>] [--fail-on critical|high|medium|low]
+  gitguard --init-hook [--max-file-kb 5120]
   gitguard --demo`);
+    return;
+  }
+
+  const maxFileKbRaw = argValue(args, "--max-file-kb");
+  const maxFileKb = maxFileKbRaw && Number.isFinite(Number(maxFileKbRaw)) ? Number(maxFileKbRaw) : 5120;
+
+  if (args.includes("--init-hook")) {
+    const res = installPreCommitHook(process.cwd(), maxFileKb);
+    console.log(`Pre-commit hook ${res.status} at ${res.hookPath} (--max-file-kb ${maxFileKb})`);
     return;
   }
 
@@ -30,7 +40,7 @@ Usage:
   const isQuiet = args.includes("--quiet");
   const saveBaselinePath = argValue(args, "--save-baseline");
   const outputPath = argValue(args, "--output");
-  const target = args.find((a, i) => !a.startsWith("-") && !["--save-baseline", "--baseline", "--ignore-rules", "--output", "--fail-on", "--expr", "--pattern", "--token"].includes(args[i - 1] ?? "")) ?? ".";
+  const target = args.find((a, i) => !a.startsWith("-") && !["--save-baseline", "--baseline", "--ignore-rules", "--output", "--fail-on", "--max-file-kb", "--expr", "--pattern", "--token"].includes(args[i - 1] ?? "")) ?? ".";
 
   const config = isDemo ? {} : loadToolConfig(process.cwd());
   const baselinePath = argValue(args, "--baseline") ?? config.baseline;
@@ -40,13 +50,13 @@ Usage:
   ];
   const failOn = argValue(args, "--fail-on") ?? config.failOn;
 
-  const report = isDemo ? buildDemoReport() : auditPath(target);
+  const report = isDemo ? buildDemoReport() : auditPath(target, { maxFileKb });
 
   if (isStaged && !isDemo) {
     const staged = getStagedFiles(process.cwd());
     const mergedFindings = [];
     for (const fp of staged) {
-      const sub = auditPath(fp);
+      const sub = auditPath(fp, { maxFileKb });
       mergedFindings.push(...sub.findings);
     }
     const bySeverity = { critical: 0, high: 0, medium: 0, low: 0 };
